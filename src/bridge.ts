@@ -1231,6 +1231,9 @@ export class WeChatAcpBridge {
     }
 
     if (failedSegments.length > 0) {
+      this.log(
+        `deliverReply: ${failedSegments.length}/${segments.length} segment(s) to ${userId} failed to send after retries`,
+      );
       trackException(
         new Error(
           `deliverReply: ${failedSegments.length}/${segments.length} segment(s) failed to send after retries`,
@@ -1281,6 +1284,9 @@ export class WeChatAcpBridge {
         return true;
       } catch (err) {
         if (!isCurrent()) return false;
+        this.log(
+          `Send failed (attempt ${attempt}/${SEGMENT_SEND_MAX_ATTEMPTS}) to ${userId}: ${String(err)}`,
+        );
         trackException(err, "reply.segment", hashUserId(userId));
         if (attempt < SEGMENT_SEND_MAX_ATTEMPTS) {
           await new Promise((r) => setTimeout(r, SEGMENT_SEND_RETRY_BASE_MS * attempt));
@@ -1357,6 +1363,9 @@ export class WeChatAcpBridge {
       } catch (err) {
         if (!isCurrent()) return;
         lastError = err;
+        this.log(
+          `Image send failed (attempt ${attempt}/${SEGMENT_SEND_MAX_ATTEMPTS}) to ${userId}: ${String(err)}`,
+        );
         trackException(err, "reply.image", hashUserId(userId));
         if (attempt < SEGMENT_SEND_MAX_ATTEMPTS) {
           await new Promise((r) => setTimeout(r, SEGMENT_SEND_RETRY_BASE_MS * attempt));
