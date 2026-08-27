@@ -52,6 +52,7 @@ async function apiPost<T>(
   body: Record<string, unknown>,
   token?: string,
   timeoutMs = 15_000,
+  opts: { timeoutAsEmpty?: boolean } = {},
 ): Promise<T> {
   const url = `${baseUrl.replace(/\/$/, "")}/${endpoint}`;
   const payload = { ...body, base_info: buildBaseInfo() };
@@ -74,9 +75,32 @@ async function apiPost<T>(
   } catch (err) {
     clearTimeout(timer);
     if ((err as Error).name === "AbortError") {
-      return { ret: 0, msgs: [] } as T;
+      // A long-poll timeout just means "no new updates" — but for every other
+      // endpoint a timeout is a real failure and must surface so callers can
+      // retry instead of treating the request as delivered.
+      if (opts.timeoutAsEmpty) {
+        return { ret: 0, msgs: [] } as T;
+      }
+      throw new Error(`Timeout after ${timeoutMs}ms: POST ${endpoint}`);
     }
     throw err;
+  }
+}
+
+/**
+ * Throw when an HTTP-200 response carries a business-level error code, so a
+ * gateway rejection (expired context_token, rate limit, unreachable user) is
+ * not mistaken for a successful delivery.
+ */
+function assertBusinessOk(
+  resp: { ret?: number; errcode?: number; errmsg?: string },
+  endpoint: string,
+): void {
+  const { ret, errcode, errmsg } = resp ?? {};
+  if ((typeof ret === "number" && ret !== 0) || (typeof errcode === "number" && errcode !== 0)) {
+    throw new Error(
+      `${endpoint} rejected: ret=${ret ?? "-"} errcode=${errcode ?? "-"} errmsg=${errmsg ?? "-"}`,
+    );
   }
 }
 
@@ -92,6 +116,7 @@ export async function getUpdates(params: {
     { get_updates_buf: params.get_updates_buf },
     params.token,
     params.timeoutMs ?? 38_000,
+    { timeoutAsEmpty: true },
   );
 }
 
@@ -100,7 +125,13 @@ export async function sendMessage(params: {
   token?: string;
   body: SendMessageReq;
 }): Promise<void> {
-  await apiPost(params.baseUrl, "ilink/bot/sendmessage", params.body as unknown as Record<string, unknown>, params.token);
+  const resp = await apiPost<{ ret?: number; errcode?: number; errmsg?: string }>(
+    params.baseUrl,
+    "ilink/bot/sendmessage",
+    params.body as unknown as Record<string, unknown>,
+    params.token,
+  );
+  assertBusinessOk(resp, "ilink/bot/sendmessage");
 }
 
 export async function getUploadUrl(params: {
